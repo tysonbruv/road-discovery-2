@@ -573,7 +573,7 @@ document.addEventListener("DOMContentLoaded", function installSmoothFollow() {
 
 document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
   // Increase this number and edit the list for each public release.
-  const release = 2026112903;
+  const release = 2026112904;
   const metadataKey = "road_discovery_update_seen";
   const prefix = "roadDiscoveryAU.updateSeen.v1/";
   const acknowledged = new Map();
@@ -588,6 +588,7 @@ document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
   dialog.innerHTML = `
     <h2 id="rdUpdateTitle">What’s new</h2>
     <ul id="rdUpdateList">
+      <li>A simpler road-server warning and an explanation when you choose Offline Record.</li>
       <li>Offline GPS trails stay on this device as a dashed red line after you reopen the map.</li>
       <li>Finish Drive shows how many GPS points were saved. View saved trail takes you back to them.</li>
       <li>Road matching and account backup retry when data becomes available.</li>
