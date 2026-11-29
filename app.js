@@ -75693,6 +75693,8 @@ const roadStart = (function createRoadStart() {
 
   async function fetchWays(lat, lng, radius, options = {}) {
     const background = options.background === true;
+    const report = !background || options.report === true;
+    if (background && report) { failures = []; showDetails(); }
     if (!background) {
       stopRequests();
       failures = [];
@@ -75748,10 +75750,10 @@ const roadStart = (function createRoadStart() {
             state.rd179PreferredRoadServerIndex = index;
             return response.ways;
           }
-          if (!background) failures.push(host + " — " + response.reason);
+          if (report) failures.push(host + " — " + response.reason);
         } catch (error) {
           if (request.cancelled) return [];
-          if (!background) {
+          if (report) {
             const reason = controller.signal.aborted || error.name === "TimeoutError"
               ? "Timed out after " + Math.round(limit / 1000) + " seconds"
               : "Network or browser access error";
@@ -75759,7 +75761,7 @@ const roadStart = (function createRoadStart() {
           }
         } finally {
           clearTimeout(timer);
-          if (!background && !request.cancelled) showDetails();
+          if (report && !request.cancelled) showDetails();
         }
       }
       return [];
@@ -76124,7 +76126,7 @@ function createOfflineView(geometry, owner) {
     const pending=savedPending+count(current)-count(current?saved.get(current.key):null);
     badge.hidden=!(user && state.isRecording && info.offline && !info.lost && info.count && !info.error);
     warning.hidden=!(state.isRecording && info.lost);
-    let message=info.error || info.work || "";
+    let message=info.work || info.error || "";
     const receipt=info.receipt;
     if(!message && state.isRecording && info.offline)message=info.count+" GPS points saved on this phone";
     if(!message && !state.isRecording && receipt){
@@ -76139,6 +76141,8 @@ function createOfflineView(geometry, owner) {
     note.hidden=!message;
     viewButton.hidden=!pending || state.isRecording;
     retryButton.hidden=!(pending || savedUploads) || state.isRecording || !navigator.onLine;
+    retryButton.disabled=Boolean(info.work);
+    retryButton.textContent=info.work?"Checking…":"Retry matching";
     actions.hidden=!user || (viewButton.hidden && retryButton.hidden);
   }
   function install(onRetry){
@@ -76187,7 +76191,7 @@ function createCheckpointRecorder(disk, geometry, makeView) {
   }
   const view=makeView(geometry,displayOwner);
   let account="",receipt=null,session=null,watch=null,offline=false,lost=false,error="",work="";
-  let reading=false,readAgain=false,working=false,refreshTimer=null,nextFetch=0,nextUpload=0;
+  let reading=false,readAgain=false,working=false,refreshTimer=null,nextFetch=0,nextUpload=0,retryRequested=false;
   const deferred=new Map(),pendingMemory=new Map(),clearing=new Set();
   function readReceipt(id){try{return JSON.parse(localStorage.getItem(receiptKey(id)))}catch{return null}}
   function switchAccount(){
@@ -76390,9 +76394,13 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     }
     if(!roads.length){
       if(!navigator.onLine || Date.now()<nextFetch)return false;
-      const ways=await roadStart.fetchWays(center.lat,center.lng,radius,{background:true});
+      const ways=await roadStart.fetchWays(center.lat,center.lng,radius,{background:true,report:true});
       if(!valid())return false;
-      if(!ways.length){nextFetch=Date.now()+60000;return false}
+      if(!ways.length){
+        nextFetch=Date.now()+60000;
+        error="Road download failed · Saved trail kept · See Road loading details";
+        return false;
+      }
       void disk.cacheArea({lat:center.lat,lng:center.lng},radius,ways);
       buildSegmentsFromWays(ways,s=>roads.push(s));
     }
@@ -76423,10 +76431,15 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     if(!changed){
       if(outside.length && valid())await disk.commit(row,outside.concat(remaining),row.upload);
       deferred.set(row.key,Date.now()+(outside.length?1000:300000));
+      error="Road data loaded · No confident match in this section · Saved trail kept";
       return false;
     }
-    if(!await rd150WriteSegmentRows(row.owner,[...saved.values()],rd150UserGeneration(row.owner)) || !valid())return false;
-    if(!await rd150FlushUser(row.owner) || !valid())return false;
+    if(!await rd150WriteSegmentRows(row.owner,[...saved.values()],rd150UserGeneration(row.owner)) || !valid()){
+      error="Could not save matched roads yet · GPS trail kept on this phone";return false;
+    }
+    if(!await rd150FlushUser(row.owner) || !valid()){
+      error="Waiting for device storage · GPS trail kept on this phone";return false;
+    }
     const ids=[...new Set([...row.upload,...saved.keys()])];
     const committed=await disk.commit(row,outside.concat(remaining),ids);
     if(!committed || !valid())return false;
@@ -76434,9 +76447,24 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     if(added)showToast("Recovered "+added+" road segments");
     return true;
   }
-  async function recover(){
+  async function recover(manual=false){
     const id=switchAccount();
-    if(working || !isReady(id) || document.hidden || state.drivePreparationOverlayActive || state.accountProgress.switching)return;
+    if(working){
+      if(manual)retryRequested=true;
+      return;
+    }
+    if(document.hidden)return;
+    if(!isReady(id) || state.drivePreparationOverlayActive || state.accountProgress.switching){
+      if(manual){
+        error=!authOwner()?"Sign in to the Road Profile that recorded this trail":
+          !isReady(id)?"Road Profile storage is still loading · Open your Road Profile to check sign-in":
+          "Finish preparing the drive, then retry matching";
+        ui();
+      }
+      return;
+    }
+    if(manual && !navigator.onLine){error="Offline · Saved trail kept · Connect to retry matching";ui();return}
+    if(manual){error="";work="Checking saved GPS trail…";ui()}
     working=true;const gen=rd150UserGeneration(id);
     const valid=()=>isReady(id) && gen===rd150UserGeneration(id);
     let more=false;
@@ -76448,21 +76476,31 @@ function createCheckpointRecorder(disk, geometry, makeView) {
         try{more=await syncRow(upload,valid);if(!more)nextUpload=now+20000}
         catch{nextUpload=now+60000;if(valid())error="Matched roads saved on this phone · Backup will retry"}
       }
-      if(!valid() || state.isLoadingRoads)return;
+      if(!valid())return;
+      if(state.isLoadingRoads){if(manual)error="Nearby roads are still loading · Retry matching when loading finishes";return}
       const row=rows.filter(r=>r.key!==upload?.key || !more)
         .filter(r=>r.samples.length && r.key!==session?.key && !(session?.preparing && r.drive===session.drive) && (deferred.get(r.key)||0)<=now)
         .sort((a,b)=>(deferred.get(a.key)||0)-(deferred.get(b.key)||0))[0];
       if(row){deferred.set(row.key,now+20000);work="Checking saved GPS trail…";ui();more=await matchRow(row,valid)||more;}
+      else if(manual && !upload)error="No saved GPS points are waiting for matching";
     }catch{if(valid())error="Saved GPS trail kept · Road matching will retry"}
     finally{
       working=false;work="";
-      if(more){error="";requestRefresh();setTimeout(recover,1200)}
+      if(more){error="";requestRefresh();setTimeout(()=>{void recover()},1200)}
+      if(retryRequested){retryRequested=false;setTimeout(()=>{void retry()},0)}
       ui();
     }
   }
   function wake(){
     if(document.hidden)return;
     deferred.clear();nextUpload=0;nextFetch=0;gap(Date.now());void refresh().then(recover);
+  }
+  async function retry(){
+    deferred.clear();nextFetch=0;nextUpload=0;
+    error="";work="Checking saved GPS trail…";ui();
+    try{await refresh();await recover(true)}
+    catch{error="Could not read the saved GPS trail · Points kept on this phone"}
+    finally{if(!working)work="";ui()}
   }
   async function clearAccount(id){
     clearing.add(id);
@@ -76474,7 +76512,7 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     try{await Promise.allSettled([...(active?.writes||[])]);await disk.remove(id)}
     finally{clearing.delete(id);requestRefresh()}
   }
-  document.addEventListener("DOMContentLoaded",()=>{view.install(wake);wake()},{once:true});
+  document.addEventListener("DOMContentLoaded",()=>{view.install(retry);wake()},{once:true});
   document.addEventListener("visibilitychange",wake);window.addEventListener("pageshow",wake);window.addEventListener("online",wake);
   window.addEventListener("offline",()=>{offline=true;ui();requestRefresh()});
   window.addEventListener("storage",event=>{
