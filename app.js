@@ -75785,7 +75785,7 @@ const roadStart = (function createRoadStart() {
           <button type="button" data-offline-help aria-label="How Offline Record works" aria-expanded="false" aria-controls="rdOfflineHelp">ⓘ</button>
           <button type="button" data-action="cancel">Cancel</button>
         </div>
-        <p id="rdOfflineHelp" hidden>${RD_OFFLINE_HELP}</p>`;
+        <div id="rdOfflineHelp" role="note" hidden style="margin-top:16px;padding:16px;border:1px solid #66503b;border-radius:14px;background:#211a13;color:#fff1df;line-height:1.5;text-align:left"><strong style="display:block;margin-bottom:8px">Offline recording</strong>${RD_OFFLINE_HELP}</div>`;
       const help = dialog.querySelector("[data-offline-help]");
       help.onclick = () => {
         const info = dialog.querySelector("#rdOfflineHelp");
@@ -76077,7 +76077,7 @@ function createOfflineView(geometry, owner) {
   const ink = "#ff5351";
   let group, map, user="", saved=new Map(), live=null;
   const layers=new Map();
-  let badge,note,warning,actions,viewButton,retryButton,matchingDetails,matchingText,savedPending=0,savedUploads=0;
+  let badge,note,warning,actions,viewButton,matchingDetails,matchingText,savedPending=0,savedUploads=0;
   const count=row=>row?row.samples.reduce((n,s)=>n+Number(s.show!==false),0):0;
 
   function removeLayers(){
@@ -76151,12 +76151,9 @@ function createOfflineView(geometry, owner) {
     if(note.textContent!==message)note.textContent=message;
     note.hidden=!message;
     viewButton.hidden=!pending || state.isRecording;
-    retryButton.hidden=!(pending || savedUploads) || state.isRecording || !navigator.onLine;
-    retryButton.disabled=Boolean(info.work);
-    retryButton.textContent=info.work?"Checking…":"Retry matching";
-    actions.hidden=!user || (viewButton.hidden && retryButton.hidden);
+    actions.hidden=!user || viewButton.hidden;
   }
-  function install(onRetry){
+  function install(){
     const hud=document.getElementById("topHud"),accuracy=document.getElementById("accuracyStatus");
     if(!hud || !accuracy)return;
     const row=document.createElement("div");row.className="rd-drive-signals";accuracy.before(row);
@@ -76172,7 +76169,6 @@ function createOfflineView(geometry, owner) {
       const bounds=group?.getBounds();
       if(bounds?.isValid()){state.followUser=false;state.map.fitBounds(bounds,{padding:[32,50],maxZoom:17})}
     });
-    retryButton=button("Retry matching",onRetry);
     matchingDetails=document.createElement("details");matchingDetails.hidden=true;
     matchingDetails.style.cssText="pointer-events:auto;background:#101419;color:white;border-radius:12px;padding:6px 10px;max-width:100%";
     const heading=document.createElement("summary");heading.textContent="Matching details";
@@ -76556,7 +76552,7 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     try{await Promise.allSettled([...(active?.writes||[])]);await disk.remove(id)}
     finally{clearing.delete(id);requestRefresh()}
   }
-  document.addEventListener("DOMContentLoaded",()=>{view.install(retry);wake()},{once:true});
+  document.addEventListener("DOMContentLoaded",()=>{view.install();wake()},{once:true});
   document.addEventListener("visibilitychange",wake);window.addEventListener("pageshow",wake);window.addEventListener("online",wake);
   window.addEventListener("offline",()=>{offline=true;ui();requestRefresh()});
   window.addEventListener("storage",event=>{
@@ -76573,7 +76569,7 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     wasCancelled:roadStart.wasCancelled,resetStart:roadStart.resetStart};
 }
 
-const RD_OFFLINE_HELP = "Your dashed red GPS trail is saved on this device. Reopen the app with the same Road Profile to see it, even offline. When roads become available, confidently matched sections turn solid and new roads count toward discoveries. Friends can only see matched roads if you share your map. GPS gaps stay open.";
+const RD_OFFLINE_HELP = "Your dashed red GPS trail is saved on this device. Once servers are back online, offline recording breadcrumb trails will snap to actual road saves. Keep the app open, connected to the internet and signed into the same Road Profile while matching runs automatically. Confidently matched sections turn solid and newly discovered roads count toward your stats. Uncertain sections stay dashed. Friends can only see matched roads if you share your map. GPS gaps stay open.";
 
 const rdOfflineDisk = createOfflineDisk();
 const roadRecorder = createCheckpointRecorder(rdOfflineDisk, createOfflineGeometry(), createOfflineView);
