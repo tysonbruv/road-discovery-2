@@ -11,7 +11,7 @@
 */
 
 const CACHE_NAME =
-  "road-discovery-au-v227-offline-checkpoint5";
+  "road-discovery-au-v227-offline-checkpoint6";
 
 const BOOT_RESOURCES = new Set([
   "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
@@ -27,8 +27,8 @@ const CORE_APP_SHELL = [
   "./manifest.json",
   "./icon.svg",
   "./style.css?v=68",
-  "./app.js?v=227-offline-checkpoint5",
-  "./drive-view.js?v=14"
+  "./app.js?v=227-offline-checkpoint6",
+  "./drive-view.js?v=15"
 ];
 
 
@@ -202,7 +202,7 @@ self.addEventListener(
           if (exact) return exact;
 
           if (url.pathname.endsWith("/drive-view.js")) {
-            return (await caches.match("./drive-view.js?v=14")) || Response.error();
+            return (await caches.match("./drive-view.js?v=15")) || Response.error();
           }
 
           if (
@@ -212,7 +212,7 @@ self.addEventListener(
           ) {
             return (
               await caches.match(
-                "./app.js?v=227-offline-checkpoint5"
+                "./app.js?v=227-offline-checkpoint6"
               )
             ) ||
               (
