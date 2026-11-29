@@ -573,7 +573,7 @@ document.addEventListener("DOMContentLoaded", function installSmoothFollow() {
 
 document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
   // Increase this number and edit the list for each public release.
-  const release = 2026112904;
+  const release = 2026112905;
   const metadataKey = "road_discovery_update_seen";
   const prefix = "roadDiscoveryAU.updateSeen.v1/";
   const acknowledged = new Map();
@@ -590,10 +590,10 @@ document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
     <ul id="rdUpdateList">
       <li>A simpler road-server warning and an explanation when you choose Offline Record.</li>
       <li>Offline GPS trails stay on this device as a dashed red line after you reopen the map.</li>
-      <li>Finish Drive shows how many GPS points were saved. View saved trail takes you back to them.</li>
+      <li>Offline breadcrumbs remain visible on your map after the drive.</li>
       <li>Road matching and account backup retry when data becomes available.</li>
-      <li>Offline trails match automatically while the app is open online. The ⓘ explains recovery in a bordered box.</li>
-      <li>Matching continues to other saved blocks after an uncertain section and shows why points remain pending.</li>
+      <li>A cleaner map keeps recovery messages and controls out of the way. The ⓘ explains automatic recovery.</li>
+      <li>Matching continues through saved sections automatically when road data is available.</li>
       <li>Recent road downloads can be reused on this device. Tap ⓘ beside Offline Record for help.</li>
     </ul>
     <button id="rdUpdateContinue" type="button" autofocus>Continue</button>
