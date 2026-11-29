@@ -75865,6 +75865,7 @@ const roadStart = (function createRoadStart() {
 
   return {
     fetchWays, wait, freshPoint,
+    clearDetails: () => { failures = []; showDetails(); },
     wasCancelled: () => cancelled,
     resetStart: () => { cancelled = false; }
   };
@@ -76023,14 +76024,19 @@ function createOfflineGeometry() {
   }
   function match(sample,roads) {
     const hits=new Map(), open=[];
+    const reasons={matched:0,distance:0,direction:0,ambiguous:0,invalid:0};
+    let nearest=Infinity;
     const moving=sample.from && connected(sample.from,sample.p) && haversine(sample.from,sample.p)>=6;
     const angle=moving ? heading(sample.from,sample.p) : null;
     for(const part of pieces(sample)) {
       const q=interpolate(part.a,part.b,.5), byWay=new Map();
+      let withinDistance=false;
       for(const road of roads) {
         const [a,b]=road.coords, distance=pointToSegmentDistance(q,a,b);
-        const tolerance=Math.min(50,Math.max(20,sample.p.a*(moving?1.2:1)+10));
+        nearest=Math.min(nearest,distance);
+        const tolerance=50;
         if(distance>tolerance)continue;
+        withinDistance=true;
         const delta=moving?Math.acos(Math.min(1,Math.abs(Math.cos(angle-heading({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]}))))):0;
         if(delta>1.05)continue;
         const score=distance+14*delta, way=road.id.split(":")[0], old=byWay.get(way);
@@ -76041,10 +76047,14 @@ function createOfflineGeometry() {
         if(!best || entry.score<best.score){if(best)next=best.score;best=entry}
         else next=Math.min(next,entry.score);
       }
-      if(best && next-best.score>=3)hits.set(best.road.id,best.road);
-      else open.push(part.i);
+      if(best && next-best.score>=3){hits.set(best.road.id,best.road);reasons.matched++}
+      else{
+        open.push(part.i);
+        const reason=best?"ambiguous":withinDistance?"direction":Number.isFinite(nearest)?"distance":"invalid";
+        reasons[reason]++;
+      }
     }
-    return {hits,open};
+    return {hits,open,reasons,nearest};
   }
   function drawing(samples) {
     const lines=[],dots=[];
@@ -76067,7 +76077,7 @@ function createOfflineView(geometry, owner) {
   const ink = "#ff5351";
   let group, map, user="", saved=new Map(), live=null;
   const layers=new Map();
-  let badge,note,warning,actions,viewButton,retryButton,savedPending=0,savedUploads=0;
+  let badge,note,warning,actions,viewButton,retryButton,matchingDetails,matchingText,savedPending=0,savedUploads=0;
   const count=row=>row?row.samples.reduce((n,s)=>n+Number(s.show!==false),0):0;
 
   function removeLayers(){
@@ -76078,6 +76088,7 @@ function createOfflineView(geometry, owner) {
     if(user===id)return;
     user=id;saved.clear();savedPending=0;savedUploads=0;live=null;removeLayers();
     if(note){note.textContent="";note.hidden=true;actions.hidden=true}
+    if(matchingDetails){matchingDetails.hidden=true;matchingText.textContent=""}
   }
   function paintRow(key,row){
     const stamp=[row.rev,row.last,row.samples.length].join(":");
@@ -76162,6 +76173,11 @@ function createOfflineView(geometry, owner) {
       if(bounds?.isValid()){state.followUser=false;state.map.fitBounds(bounds,{padding:[32,50],maxZoom:17})}
     });
     retryButton=button("Retry matching",onRetry);
+    matchingDetails=document.createElement("details");matchingDetails.hidden=true;
+    matchingDetails.style.cssText="pointer-events:auto;background:#101419;color:white;border-radius:12px;padding:6px 10px;max-width:100%";
+    const heading=document.createElement("summary");heading.textContent="Matching details";
+    matchingText=document.createElement("pre");matchingText.style.cssText="font:12px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere";
+    matchingDetails.append(heading,matchingText);hud.append(matchingDetails);
     warning=document.createElement("div");warning.id="rdGpsLost";warning.hidden=true;warning.setAttribute("role","alert");
     warning.innerHTML="<strong>GPS LOST</strong><span>Recording paused until GPS returns. This gap will stay open.</span>";document.body.append(warning);
     const style=document.createElement("style");
@@ -76175,7 +76191,11 @@ function createOfflineView(geometry, owner) {
 #rdOfflineRec[hidden],#rdRoadRecovery[hidden],#rdGpsLost[hidden],.rd-offline-actions[hidden],.rd-offline-actions button[hidden]{display:none!important}`;
     document.head.append(style);
   }
-  return {install,account,snapshot,update,seal,status,paint};
+  function diagnostics(text){
+    if(!matchingText)return;
+    matchingText.textContent=text;matchingDetails.hidden=!text;
+  }
+  return {install,account,snapshot,update,seal,status,paint,diagnostics};
 }
 
 
@@ -76383,33 +76403,40 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     const center=row.samples[0].p;
     const near=row.samples.filter(v=>haversine(center,v.p)<=900);
     const radius=Math.ceil(Math.max(...near.map(v=>haversine(center,v.p)))+210);
-    let roads=[];
+    let roads=[],source="current road area";
     const loaded=state.lastRoadLoadCenter;
     if(loaded && state.roadSegments.length && haversine(center,loaded)+radius<=Number(loaded.radius||LOAD_RADIUS_M))
       roads=state.roadSegments.filter(s=>pointToSegmentDistance(center,...s.coords)<=radius);
     if(!roads.length){
+      source="saved road download";
       const cached=await disk.cachedArea(center,radius);
       if(!valid())return false;
       if(cached?.ways)buildSegmentsFromWays(cached.ways,s=>roads.push(s));
     }
     if(!roads.length){
+      source="road server";
       if(!navigator.onLine || Date.now()<nextFetch)return false;
       const ways=await roadStart.fetchWays(center.lat,center.lng,radius,{background:true,report:true});
       if(!valid())return false;
       if(!ways.length){
         nextFetch=Date.now()+60000;
         error="Road download failed · Saved trail kept · See Road loading details";
+        view.diagnostics("This block could not download road data. Saved GPS points have been kept.");
         return false;
       }
       void disk.cacheArea({lat:center.lat,lng:center.lng},radius,ways);
       buildSegmentsFromWays(ways,s=>roads.push(s));
     }
     if(!valid())return false;
+    roadStart.clearDetails();
     const saved=new Map(),remaining=[],selected=new Set(near);
     const outside=row.samples.filter(v=>!selected.has(v));
-    let changed=false,added=0;
+    let changed=false,added=0,nearest=Infinity;
+    const reasons={matched:0,distance:0,direction:0,ambiguous:0,invalid:0};
     for(const sample of near){
-      const {hits,open}=geometry.match(sample,roads);
+      const result=geometry.match(sample,roads),{hits,open}=result;
+      nearest=Math.min(nearest,result.nearest);
+      for(const name of Object.keys(reasons))reasons[name]+=result.reasons[name];
       if(!hits.size){remaining.push(sample);continue}
       changed=true;
       if(open.length)remaining.push({...sample,open,show:true});
@@ -76428,6 +76455,18 @@ function createCheckpointRecorder(disk, geometry, makeView) {
         saved.set(seg.id,segment);
       }
     }
+    view.diagnostics([
+      "Road source · "+source,
+      "GPS points checked in this block · "+near.length,
+      "Road segments available · "+roads.length,
+      "Closest road in this block · "+(Number.isFinite(nearest)?Math.round(nearest)+" m":"unavailable"),
+      "Matching radius · 50 m",
+      "Small trail sections matched · "+reasons.matched,
+      "Beyond 50 m · "+reasons.distance,
+      "Direction rejected · "+reasons.direction,
+      "Competing roads · "+reasons.ambiguous,
+      "Invalid road geometry · "+reasons.invalid
+    ].join("\n"));
     if(!changed){
       if(outside.length && valid())await disk.commit(row,outside.concat(remaining),row.upload);
       deferred.set(row.key,Date.now()+(outside.length?1000:300000));
@@ -76467,7 +76506,7 @@ function createCheckpointRecorder(disk, geometry, makeView) {
     if(manual){error="";work="Checking saved GPS trail…";ui()}
     working=true;const gen=rd150UserGeneration(id);
     const valid=()=>isReady(id) && gen===rd150UserGeneration(id);
-    let more=false;
+    let more=false,scanMore=false;
     try{
       const rows=await disk.pending(id);if(!valid())return;
       const now=Date.now(),upload=rows.find(r=>r.upload.length);
@@ -76483,10 +76522,15 @@ function createCheckpointRecorder(disk, geometry, makeView) {
         .sort((a,b)=>(deferred.get(a.key)||0)-(deferred.get(b.key)||0))[0];
       if(row){deferred.set(row.key,now+20000);work="Checking saved GPS trail…";ui();more=await matchRow(row,valid)||more;}
       else if(manual && !upload)error="No saved GPS points are waiting for matching";
+      // A rejected block must not end the scan of the other saved blocks.
+      scanMore=Boolean(row && valid() && Date.now()>=nextFetch && rows.some(r=>
+        r.key!==row.key && r.samples.length && r.key!==session?.key &&
+        !(session?.preparing && r.drive===session.drive) && (deferred.get(r.key)||0)<=Date.now()));
     }catch{if(valid())error="Saved GPS trail kept · Road matching will retry"}
     finally{
       working=false;work="";
-      if(more){error="";requestRefresh();setTimeout(()=>{void recover()},1200)}
+      if(more){error="";requestRefresh()}
+      if(more || scanMore)setTimeout(()=>{void recover()},1200);
       if(retryRequested){retryRequested=false;setTimeout(()=>{void retry()},0)}
       ui();
     }
