@@ -400,7 +400,7 @@ document.addEventListener("DOMContentLoaded", function installIndicatorColours()
   `;
   anchor.after(setting);
   const help = document.createElement("details");
-  help.style.cssText="margin:12px 0;padding:10px;border-radius:10px;background:#1b2025";
+  help.style.cssText="margin:12px 0;padding:10px;border-radius:10px;background:#1b2025;border:1px solid #66503b";
   const summary=document.createElement("summary");
   summary.textContent="How Offline Record works";
   const description=document.createElement("p");
@@ -573,7 +573,7 @@ document.addEventListener("DOMContentLoaded", function installSmoothFollow() {
 
 document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
   // Increase this number and edit the list for each public release.
-  const release = 2026112902;
+  const release = 2026112903;
   const metadataKey = "road_discovery_update_seen";
   const prefix = "roadDiscoveryAU.updateSeen.v1/";
   const acknowledged = new Map();
@@ -591,7 +591,7 @@ document.addEventListener("DOMContentLoaded", function installUpdateNotes() {
       <li>Offline GPS trails stay on this device as a dashed red line after you reopen the map.</li>
       <li>Finish Drive shows how many GPS points were saved. View saved trail takes you back to them.</li>
       <li>Road matching and account backup retry when data becomes available.</li>
-      <li>Retry matching shows its progress and explains failed downloads or account checks.</li>
+      <li>Offline trails match automatically while the app is open online. The ⓘ explains recovery in a bordered box.</li>
       <li>Matching continues to other saved blocks after an uncertain section and shows why points remain pending.</li>
       <li>Recent road downloads can be reused on this device. Tap ⓘ beside Offline Record for help.</li>
     </ul>
