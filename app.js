@@ -75664,25 +75664,9 @@ const roadStart = (function createRoadStart() {
   let failures = [];
   let cancelled = false;
   let dialog;
-  let details;
   let offlineNotice;
 
-  function showDetails() {
-    if (!details && document.getElementById("rdRoadRecovery")) {
-      details = document.createElement("details");
-      details.style.cssText = "max-width:100%;padding:6px 10px;background:#101419;color:#f5f5f5;border-radius:12px;font-size:12px;pointer-events:auto";
-      const summary = document.createElement("summary");
-      summary.textContent = "Road loading details";
-      details.append(summary, document.createElement("pre"));
-      details.lastElementChild.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
-      document.getElementById("rdRoadRecovery").after(details);
-    }
-    const text = failures.join("\n");
-    if (details) {
-      details.hidden = !text;
-      details.lastElementChild.textContent = text;
-    }
-  }
+  function showDetails() {}
 
   function stopRequests() {
     for (const request of requests) {
@@ -76114,8 +76098,7 @@ function createOfflineView(geometry, owner) {
   const ink = "#ff5351";
   let group, map, user="", saved=new Map(), live=null;
   const layers=new Map();
-  let badge,note,warning,actions,viewButton,matchingDetails,matchingText,savedPending=0,savedUploads=0;
-  const count=row=>row?row.samples.reduce((n,s)=>n+Number(s.show!==false),0):0;
+  let badge,warning;
 
   function removeLayers(){
     if(map && group)map.removeLayer(group);
@@ -76123,9 +76106,7 @@ function createOfflineView(geometry, owner) {
   }
   function account(id){
     if(user===id)return;
-    user=id;saved.clear();savedPending=0;savedUploads=0;live=null;removeLayers();
-    if(note){note.textContent="";note.hidden=true;actions.hidden=true}
-    if(matchingDetails){matchingDetails.hidden=true;matchingText.textContent=""}
+    user=id;saved.clear();live=null;removeLayers();
   }
   function paintRow(key,row){
     const stamp=[row.rev,row.last,row.samples.length].join(":");
@@ -76151,8 +76132,7 @@ function createOfflineView(geometry, owner) {
   }
   function snapshot(id,rows){
     account(owner());if(user!==id)return;
-    saved=new Map(rows.map(r=>[r.key,r]));
-    savedPending=rows.reduce((n,r)=>n+count(r),0);savedUploads=rows.reduce((n,r)=>n+r.upload.length,0);paint();
+    saved=new Map(rows.map(r=>[r.key,r]));paint();
   }
   function update(row){
     account(owner());live=row;
@@ -76161,34 +76141,15 @@ function createOfflineView(geometry, owner) {
   }
   function seal(row){
     if(row && row.owner===user){
-      const old=saved.get(row.key);
-      savedPending+=count(row)-count(old);
-      savedUploads+=row.upload.length-(old?.upload.length||0);
       saved.set(row.key,row);
     }
     live=null;paint();
   }
   function status(info){
-    account(owner());if(!note)return;
-    const current=live?.owner===user?live:null;
-    const pending=savedPending+count(current)-count(current?saved.get(current.key):null);
+    account(owner());
+    if(!badge)return;
     badge.hidden=!(user && state.isRecording && info.offline && !info.lost && info.count && !info.error);
     warning.hidden=!(state.isRecording && info.lost);
-    let message=info.work || info.error || "";
-    const receipt=info.receipt;
-    if(!message && state.isRecording && info.offline)message=info.count+" GPS points saved on this phone";
-    if(!message && !state.isRecording && receipt){
-      message="Last drive · "+receipt.count+" GPS points saved on this phone";
-      if(receipt.failed)message+=" · Some points could not be saved";
-      if(receipt.gap)message+=" · GPS gap "+receipt.gap+" s";
-    }
-    if(pending)message+=(message?" · ":"")+pending+" waiting for road matching";
-    if(savedUploads)message+=(message?" · ":"")+"Matched roads awaiting account backup";
-    if(!user)message="";
-    if(note.textContent!==message)note.textContent=message;
-    note.hidden=!message;
-    viewButton.hidden=!pending || state.isRecording;
-    actions.hidden=!user || viewButton.hidden;
   }
   function install(){
     const hud=document.getElementById("topHud"),accuracy=document.getElementById("accuracyStatus");
@@ -76196,41 +76157,24 @@ function createOfflineView(geometry, owner) {
     const row=document.createElement("div");row.className="rd-drive-signals";accuracy.before(row);
     row.append(document.getElementById("gpsStatus"),accuracy);
     badge=document.createElement("span");badge.id="rdOfflineRec";badge.textContent="Offline Rec";badge.hidden=true;row.append(badge);
-    note=document.createElement("div");note.id="rdRoadRecovery";note.setAttribute("role","status");note.hidden=true;hud.append(note);
-    actions=document.createElement("div");actions.className="rd-offline-actions";actions.hidden=true;hud.append(actions);
-    function button(label,fn){
-      const element=document.createElement("button");element.type="button";element.textContent=label;element.onclick=fn;actions.append(element);return element;
-    }
-    viewButton=button("View saved trail",()=>{
-      if(state.myRoadsVisible===false){showToast("Turn on My Roads to view this trail");return}
-      const bounds=group?.getBounds();
-      if(bounds?.isValid()){state.followUser=false;state.map.fitBounds(bounds,{padding:[32,50],maxZoom:17})}
-    });
-    matchingDetails=document.createElement("details");matchingDetails.hidden=true;
-    matchingDetails.style.cssText="pointer-events:auto;background:#101419;color:white;border-radius:12px;padding:6px 10px;max-width:100%";
-    const heading=document.createElement("summary");heading.textContent="Matching details";
-    matchingText=document.createElement("pre");matchingText.style.cssText="font:12px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere";
-    matchingDetails.append(heading,matchingText);hud.append(matchingDetails);
     warning=document.createElement("div");warning.id="rdGpsLost";warning.hidden=true;warning.setAttribute("role","alert");
-    warning.innerHTML="<strong>GPS LOST</strong><span>Recording paused until GPS returns. This gap will stay open.</span>";document.body.append(warning);
+    warning.innerHTML="<strong>GPS LOST</strong><span>Recording paused until GPS returns. This gap will stay open.</span>";
+    document.body.append(warning);
     const style=document.createElement("style");
-    style.textContent=`#topHud .brand-row{display:none!important}#topHud .stats-bar{margin-top:0}
-.rd-drive-signals,.rd-offline-actions{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
-#topHud .rd-drive-signals>*{position:static;margin:0}#rdOfflineRec,#rdRoadRecovery{border-radius:14px;padding:5px 10px;font:700 12px system-ui}
-#rdOfflineRec{background:#ff921f;color:#211002}#rdRoadRecovery{background:#171a1f;color:white;width:fit-content}
-.rd-offline-actions button{pointer-events:auto;background:#272b31;color:white;border:1px solid #62656a;border-radius:10px;min-height:36px;padding:5px 10px}
+    style.textContent=`
+#topHud .brand-row{display:none!important}#topHud .stats-bar{margin-top:0}
+.rd-drive-signals{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+#topHud .rd-drive-signals>*{position:static;margin:0}
+#rdOfflineRec{border-radius:14px;padding:5px 10px;font:700 12px system-ui;background:#ff921f;color:#211002}
 #rdGpsLost{position:fixed;z-index:1300;top:42%;left:50%;transform:translateX(-50%);width:min(80vw,440px);padding:18px;border-radius:16px;text-align:center;color:white;background:#581917f2;pointer-events:none}
 #rdGpsLost strong,#rdGpsLost span{display:block}#rdGpsLost strong{font:900 clamp(30px,9vw,55px) system-ui}
-#rdOfflineRec[hidden],#rdRoadRecovery[hidden],#rdGpsLost[hidden],.rd-offline-actions[hidden],.rd-offline-actions button[hidden]{display:none!important}`;
+#rdOfflineRec[hidden],#rdGpsLost[hidden]{display:none!important}`;
     document.head.append(style);
   }
-  function diagnostics(text){
-    if(!matchingText)return;
-    matchingText.textContent=text;matchingDetails.hidden=!text;
-  }
+  // Recovery reports remain internal while the map shows the private saved trail.
+  function diagnostics(){}
   return {install,account,snapshot,update,seal,status,paint,diagnostics};
 }
-
 
 function createCheckpointRecorder(disk, geometry, makeView) {
   const receiptKey=id=>"roadDiscoveryAU.offlineReceipt.v2/"+encodeURIComponent(id);
