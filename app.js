@@ -75665,6 +75665,7 @@ const roadStart = (function createRoadStart() {
   let cancelled = false;
   let dialog;
   let details;
+  let offlineNotice;
 
   function showDetails() {
     if (!details && document.getElementById("rdRoadRecovery")) {
@@ -75681,7 +75682,6 @@ const roadStart = (function createRoadStart() {
       details.hidden = !text;
       details.lastElementChild.textContent = text;
     }
-    if (dialog) dialog.querySelector("pre").textContent = text;
   }
 
   function stopRequests() {
@@ -75778,7 +75778,7 @@ const roadStart = (function createRoadStart() {
       dialog.innerHTML = `
         <h2 id="rdRoadChoiceTitle">Couldn’t load road data</h2>
         <p>Retry the road download or continue saving your GPS trail on this phone.</p>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 system-ui"></pre>
+        <p style="color:#ff6d74;font-weight:800" role="status">Servers are down</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" data-action="retry" autofocus>Retry</button>
           <button type="button" data-action="offline">Offline Record</button>
@@ -75817,6 +75817,39 @@ const roadStart = (function createRoadStart() {
     });
   }
 
+  function explainOfflineRecording() {
+    if (!offlineNotice) {
+      offlineNotice = document.createElement("dialog");
+      offlineNotice.className = "rd-road-choice";
+      offlineNotice.setAttribute("aria-labelledby", "rdOfflineNoticeTitle");
+      offlineNotice.setAttribute("aria-describedby", "rdOfflineNoticeText");
+      offlineNotice.style.cssText = "box-sizing:border-box;width:min(92vw,460px);max-height:85dvh;overflow:auto;padding:24px;border:1px solid #41474e;border-radius:22px;background:#101419;color:white;font-family:inherit";
+      offlineNotice.innerHTML = `
+        <h2 id="rdOfflineNoticeTitle">Offline recording</h2>
+        <div id="rdOfflineNoticeText" style="padding:16px;border:1px solid #66503b;border-radius:14px;background:#211a13;color:#fff1df;line-height:1.5;margin-bottom:18px">
+          Your phone will save your GPS breadcrumb trail. Once road servers are back online, the app will automatically match it to roads while the app is open and connected.
+          Matched sections become saved roads and new discoveries count toward your stats.
+        </div>
+        <button type="button" data-offline-continue autofocus>Continue</button>`;
+      document.body.append(offlineNotice);
+    }
+    return new Promise(resolve => {
+      function finish() {
+        offlineNotice.removeEventListener("click", click);
+        offlineNotice.removeEventListener("cancel", cancel);
+        offlineNotice.close();
+        resolve();
+      }
+      function click(event) {
+        if (event.target.closest("button[data-offline-continue]")) finish();
+      }
+      function cancel(event) { event.preventDefault(); finish(); }
+      offlineNotice.addEventListener("click", click);
+      offlineNotice.addEventListener("cancel", cancel);
+      offlineNotice.showModal();
+    });
+  }
+
   async function wait(load, setOffline) {
     cancelled = false;
     for (;;) {
@@ -75838,7 +75871,11 @@ const roadStart = (function createRoadStart() {
         : "Road loader finished without usable roads."];
       const action = await choose();
       if (action === "retry") continue;
-      if (action === "offline") { setOffline(true); return false; }
+      if (action === "offline") {
+        await explainOfflineRecording();
+        setOffline(true);
+        return false;
+      }
       cancelled = true;
       return null;
     }
